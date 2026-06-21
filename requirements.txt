@@ -1,2 +1,2 @@
-flask==3.1.0
-gunicorn==23.0.0
+# No third-party dependencies: both apps use only the Python standard library.
+# (The DB app talks to PostgreSQL via the bundled `psql` client.)
