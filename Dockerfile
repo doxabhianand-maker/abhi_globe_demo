@@ -1,0 +1,13 @@
+FROM registry.access.redhat.com/ubi9/python-311
+
+WORKDIR /app
+
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY . .
+
+EXPOSE 8080
+
+# Run with gunicorn for a production-grade WSGI server
+CMD ["gunicorn", "--bind", "0.0.0.0:8080", "--workers", "2", "app:app"]

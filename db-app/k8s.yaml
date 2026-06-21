@@ -1,0 +1,145 @@
+# ---------------------------------------------------------------------------
+# DB connection config (edit these to point the app at any PostgreSQL)
+# ---------------------------------------------------------------------------
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: db-config
+  labels: { app: int-tks-demo-db }
+data:
+  PGHOST: int-tks-demo-db
+  PGPORT: "5432"
+  PGDATABASE: appdb
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: db-credentials
+  labels: { app: int-tks-demo-db }
+type: Opaque
+stringData:
+  PGUSER: appuser
+  PGPASSWORD: Demo_pg_2026
+---
+# ---------------------------------------------------------------------------
+# PostgreSQL (demo instance, ephemeral storage)
+# ---------------------------------------------------------------------------
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: int-tks-demo-db
+  labels: { app: int-tks-demo-db }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: int-tks-demo-db }
+  template:
+    metadata:
+      labels: { app: int-tks-demo-db }
+    spec:
+      containers:
+        - name: postgresql
+          image: registry.redhat.io/rhel9/postgresql-15
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRESQL_USER
+              valueFrom: { secretKeyRef: { name: db-credentials, key: PGUSER } }
+            - name: POSTGRESQL_PASSWORD
+              valueFrom: { secretKeyRef: { name: db-credentials, key: PGPASSWORD } }
+            - name: POSTGRESQL_DATABASE
+              valueFrom: { configMapKeyRef: { name: db-config, key: PGDATABASE } }
+          readinessProbe:
+            exec: { command: ["/usr/libexec/check-container"] }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: { port: 5432 }
+            initialDelaySeconds: 20
+            periodSeconds: 15
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: 500m, memory: 512Mi }
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/pgsql/data
+      volumes:
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: int-tks-demo-db
+  labels: { app: int-tks-demo-db }
+spec:
+  selector: { app: int-tks-demo-db }
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: 5432
+---
+# ---------------------------------------------------------------------------
+# Web microservice (talks to the DB via psql; code from ConfigMap)
+# ---------------------------------------------------------------------------
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: int-tks-demo-web
+  labels: { app: int-tks-demo-web }
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: int-tks-demo-web }
+  template:
+    metadata:
+      labels: { app: int-tks-demo-web }
+    spec:
+      containers:
+        - name: web
+          image: registry.redhat.io/rhel9/postgresql-15
+          command: ["python3", "/app/app.py"]
+          ports:
+            - containerPort: 8080
+          envFrom:
+            - configMapRef: { name: db-config }
+            - secretRef: { name: db-credentials }
+          readinessProbe:
+            httpGet: { path: /healthz, port: 8080 }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /healthz, port: 8080 }
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: 250m, memory: 256Mi }
+          volumeMounts:
+            - name: src
+              mountPath: /app
+      volumes:
+        - name: src
+          configMap: { name: int-tks-demo-web-src }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: int-tks-demo-web
+  labels: { app: int-tks-demo-web }
+spec:
+  selector: { app: int-tks-demo-web }
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: int-tks-demo-web
+  labels: { app: int-tks-demo-web }
+spec:
+  to: { kind: Service, name: int-tks-demo-web }
+  port: { targetPort: 8080 }
+  tls: { termination: edge }
