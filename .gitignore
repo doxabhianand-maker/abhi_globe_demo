@@ -11,6 +11,9 @@ venv/
 .DS_Store
 Thumbs.db
 
+# MS Office lock/temp files
+~$*
+
 # Local secrets (never commit real credentials)
 *.local
 .env
